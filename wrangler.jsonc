@@ -1,5 +1,10 @@
 {
   "name": "portfolio",
+  "main": "worker.js",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./Public" }
+  "assets": { "directory": "./Public", "run_worker_first": ["/api/*"] },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "guildchat", "database_id": "6520a1ca-8053-4e43-8dc5-ce8195cdb954" }
+  ],
+  "vars": { "CLIENT_ID": "8769949057" }
 }
