@@ -68,7 +68,7 @@ const ME = {
   level: 1,
   cls: "Adventurer",
   stats: { Creativity: 80, Learning: 90, Focus: 65, Teamwork: 70 },
-  instagram: ""   // your username, without @
+  instagram: "Rudraagarahari07"   // your username, without @
 };
 // ====================================
 const $ = id => document.getElementById(id);
@@ -93,7 +93,7 @@ if (ME.instagram) {
   const a = document.createElement("a");
   a.className = "btn";
   a.href = "https://instagram.com/" + encodeURIComponent(ME.instagram);
-  a.textContent = "Follow @" + ME.instagram;
+  a.textContent = "Follow";
   $("insta").append(a);
 } else $("insta").innerHTML = "<p>Link coming soon.</p>";
 </script>
