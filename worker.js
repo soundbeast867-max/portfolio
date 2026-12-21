@@ -167,6 +167,7 @@ async function api(request, env, url) {
     }
     if (!m.uid || await isAdmin(env, m.uid)) return fail("This sender cannot be banned.", 400);
     await ban(env, m.uid);
+    await tg(env, "sendMessage", { chat_id: env.GROUP_ID, text: `Banned a member from the website. To undo: /unban ${m.uid}` });
     return json({ ok: true });
   }
   return fail("Not found.", 404);
