@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rudra Agrahari</title>
+<meta name="description" content="Portfolio of Rudra Agrahari">
+<style>
+:root{--bg:#0b0d14;--card:#141826;--line:#2a3150;--text:#e8ebf5;--dim:#9aa3bf;--glow:#5ad1ff;--violet:#9b7bff}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);font:16px/1.6 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:16px}
+header{text-align:center;padding:32px 0 16px}
+header svg{width:120px;height:120px}
+h1{font-size:2rem;line-height:1.2;margin:12px 0 4px}
+h2{font-size:1.1rem;margin-bottom:10px;color:var(--glow)}
+p{color:var(--dim)}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:16px}
+.status{border:2px solid var(--glow);box-shadow:0 0 18px #5ad1ff44,inset 0 0 24px #5ad1ff14}
+.status h2{text-align:center;letter-spacing:4px}
+.row{display:flex;justify-content:space-between;border-bottom:1px dashed var(--line);padding:4px 0}
+.row span{color:var(--dim)}
+.stat{margin-top:12px}
+.stat .row{border:0;padding:0 0 4px}
+.track{height:10px;background:#0006;border-radius:9px;overflow:hidden}
+.fill{height:100%;width:0;background:linear-gradient(90deg,var(--violet),var(--glow));transition:width 1.4s ease-out}
+.btn{display:block;text-align:center;padding:14px;border-radius:10px;background:linear-gradient(90deg,var(--violet),var(--glow));color:#08101c;font-weight:700;text-decoration:none}
+footer{text-align:center;color:var(--dim);font-size:.85rem;padding:24px 0}
+@media (prefers-reduced-motion:reduce){.fill{transition:none}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<svg viewBox="0 0 120 120" role="img" aria-label="Hooded adventurer emblem">
+<circle cx="60" cy="60" r="57" fill="#141826" stroke="#5ad1ff" stroke-width="3"/>
+<path d="M26 103C24 58 36 22 60 17c24 5 36 41 34 86q-34 24-68 0z" fill="#2c2455"/>
+<path d="M40 62c0-20 9-29 20-31 11 2 20 11 20 31 0 17-10 27-20 31-10-4-20-14-20-31z" fill="#07080d"/>
+<path d="M45 61l11 3-9 3zM75 61l-11 3 9 3z" fill="#5ad1ff"/>
+<path d="M60 93l-9 17h18z" fill="#9b7bff"/>
+</svg>
+<h1 id="name">Rudra Agrahari</h1>
+<p id="intro"></p>
+</header>
+
+<section><h2>About Me</h2><p id="about"></p></section>
+
+<section class="status" id="status">
+<h2>STATUS</h2>
+<div class="row"><span>Name</span><b>Rudra Agrahari</b></div>
+<div class="row"><span>Level</span><b id="level"></b></div>
+<div class="row"><span>Class</span><b id="cls"></b></div>
+<div id="stats"></div>
+</section>
+
+<section id="guild"><h2>Guild Chat</h2><p>The guild hall opens soon.</p></section>
+
+<section><h2>Instagram</h2><div id="insta"></div></section>
+<footer>© Rudra Agrahari</footer>
+</main>
+
+<script>
+// ===== CHANGE YOUR DETAILS HERE =====
+const ME = {
+  intro: "Welcome to my corner of the internet.",
+  about: "Hi, I'm Rudra. More about me is coming soon.",
+  level: 1,
+  cls: "Adventurer",
+  stats: { Creativity: 80, Learning: 90, Focus: 65, Teamwork: 70 },
+  instagram: ""   // your username, without @
+};
+// ====================================
+const $ = id => document.getElementById(id);
+$("intro").textContent = ME.intro;
+$("about").textContent = ME.about;
+$("level").textContent = ME.level;
+$("cls").textContent = ME.cls;
+
+for (const [label, value] of Object.entries(ME.stats)) {
+  $("stats").insertAdjacentHTML("beforeend",
+    `<div class="stat"><div class="row"><span>${label}</span><b>${value}</b></div>
+     <div class="track"><div class="fill" data-v="${value}"></div></div></div>`);
+}
+const fill = () => document.querySelectorAll(".fill").forEach(f => f.style.width = f.dataset.v + "%");
+if ("IntersectionObserver" in window) {
+  new IntersectionObserver((e, o) => {
+    if (e[0].isIntersecting) { fill(); o.disconnect(); }
+  }, { threshold: 0.3 }).observe($("status"));
+} else fill();
+
+if (ME.instagram) {
+  const a = document.createElement("a");
+  a.className = "btn";
+  a.href = "https://instagram.com/" + encodeURIComponent(ME.instagram);
+  a.textContent = "Follow @" + ME.instagram;
+  $("insta").append(a);
+} else $("insta").innerHTML = "<p>Link coming soon.</p>";
+</script>
+</body>
+</html>
