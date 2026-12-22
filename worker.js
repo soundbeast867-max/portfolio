@@ -40,6 +40,10 @@ async function setup(db) {
     db.prepare("CREATE INDEX IF NOT EXISTS by_user ON messages(uid, at)"),
     db.prepare("CREATE TABLE IF NOT EXISTS bans(uid TEXT PRIMARY KEY, at INTEGER)")
   ]);
+  for (const col of ["kind", "file_id", "send_id", "send_type", "cap"])
+    await db.prepare(`ALTER TABLE messages ADD COLUMN ${col} TEXT`).run().catch(() => {});
+  // animated stickers saved earlier as still pictures
+  await db.prepare("UPDATE messages SET kind='tgs', file_id=send_id WHERE send_type='sticker' AND kind='img' AND file_id IS NOT send_id").run();
   ready = true;
 }
 const banned = async (db, uid) => !!(await db.prepare("SELECT 1 FROM bans WHERE uid=?").bind(uid).first());
@@ -80,6 +84,40 @@ async function session(env, request) {
   return s.exp > now() ? s : null;
 }
 
+// ---------- Stickers, GIFs, photos ----------
+// Signed link: the bot token never reaches the visitor. Changes once a day, so phones can cache it.
+async function fileUrl(env, id) {
+  const exp = (Math.floor(now() / 86400) + 2) * 86400;
+  return `/api/file?m=${id}&e=${exp}&s=${await sign(env, `file.${id}.${exp}`)}`;
+}
+async function file(request, env, url) {
+  const id = url.searchParams.get("m"), exp = url.searchParams.get("e");
+  if (!(Number(exp) > now()) || !same(url.searchParams.get("s"), await sign(env, `file.${id}.${exp}`))) return fail("no", 403);
+  const row = await env.DB.prepare("SELECT file_id FROM messages WHERE id=? AND deleted=0").bind(Number(id)).first();
+  if (!row?.file_id) return fail("Not found.", 404);
+  const info = await tg(env, "getFile", { file_id: row.file_id });
+  if (!info.ok) return fail("File unavailable.", 404);
+  const range = request.headers.get("range");
+  const r = await fetch(`https://api.telegram.org/file/bot${env.BOT_TOKEN}/${info.result.file_path}`, { headers: range ? { range } : {} });
+  if (!r.ok) return fail("File unavailable.", 404);
+  const ext = info.result.file_path.split(".").pop().toLowerCase();
+  const headers = new Headers({
+    "content-type": { webp: "image/webp", webm: "video/webm", mp4: "video/mp4", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png" }[ext] || "application/octet-stream",
+    "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff", "accept-ranges": "bytes" });
+  for (const h of ["content-range", "content-length"]) if (r.headers.get(h)) headers.set(h, r.headers.get(h));
+  return new Response(r.body, { status: r.status, headers });
+}
+function media(m) {
+  const s = m.sticker;
+  if (s) {
+    return { kind: s.is_video ? "video" : s.is_animated ? "tgs" : "img", file_id: s.file_id,
+      send_id: s.file_id, send_type: "sticker", label: `Sticker ${s.emoji || ""}`.trim() };
+  }
+  if (m.animation) return { kind: "video", file_id: m.animation.file_id, send_id: m.animation.file_id, send_type: "gif", label: "GIF" };
+  if (m.photo) return { kind: "img", file_id: m.photo.at(-1).file_id, label: "Photo" };
+  return null;
+}
+
 // ---------- Website API ----------
 async function api(request, env, url) {
   const db = env.DB, path = url.pathname, post = request.method === "POST";
@@ -112,6 +150,8 @@ async function api(request, env, url) {
     return json({ token: `${body}.${await sign(env, "session." + body)}`, admin: await isAdmin(env, uid) });
   }
 
+  if (path === "/api/file" && !post) return file(request, env, url);
+
   // Everything below needs a logged-in, not banned visitor
   const me = await session(env, request);
   if (!me) return fail("Please log in.", 401);
@@ -120,32 +160,46 @@ async function api(request, env, url) {
 
   if (path === "/api/messages" && !post) {
     const { results } = await db.prepare(
-      "SELECT m.id, m.uid, m.name, m.text, m.web, m.at, r.name AS rname, r.text AS rtext FROM messages m " +
+      "SELECT m.id, m.uid, m.name, m.text, m.web, m.at, m.kind, m.file_id, m.send_type, m.cap, r.name AS rname, r.text AS rtext FROM messages m " +
       "LEFT JOIN messages r ON r.id = m.reply_id AND r.deleted = 0 WHERE m.deleted = 0 ORDER BY m.id DESC LIMIT 50").all();
-    return json({ messages: results.reverse() });
+    const messages = await Promise.all(results.reverse().map(async ({ uid, file_id, ...m }) => (
+      { ...m, mine: uid === me.uid, url: file_id ? await fileUrl(env, m.id) : null })));
+    return json({ messages });
+  }
+
+  // Stickers and GIFs already shared in the group, to send again
+  if (path === "/api/tray" && !post) {
+    const { results } = await db.prepare(
+      "SELECT MAX(id) AS id, kind, send_type FROM messages WHERE deleted=0 AND send_type IS NOT NULL AND file_id IS NOT NULL " +
+      "GROUP BY send_id ORDER BY id DESC LIMIT 24").all();
+    return json({ items: await Promise.all(results.map(async m => ({ ...m, url: await fileUrl(env, m.id) }))) });
   }
 
   if (path === "/api/send" && post) {
     const input = await request.json().catch(() => ({}));
-    const text = String(input.text || "").trim();
+    const src = input.sticker ? await db.prepare("SELECT text, kind, file_id, send_id, send_type FROM messages WHERE id=? AND deleted=0 AND send_type IS NOT NULL").bind(Number(input.sticker)).first() : null;
+    if (input.sticker && !src) return fail("That sticker is gone.", 404);
+    const text = src ? src.text : String(input.text || "").trim();
     if (!text || text.length > MAX_LEN) return fail(`Write 1 to ${MAX_LEN} characters.`, 400);
-    if (/(https?:\/\/|www\.|t\.me\/)/i.test(text) && !await isAdmin(env, me.uid)) return fail("Links are not allowed.", 400);
+    if (!src && /(https?:\/\/|www\.|t\.me\/)/i.test(text) && !await isAdmin(env, me.uid)) return fail("Links are not allowed.", 400);
     const parent = input.reply ? await db.prepare("SELECT id, tg_id FROM messages WHERE id=? AND deleted=0").bind(Number(input.reply)).first() : null;
     const t = now();
     // One statement, so two fast taps cannot slip past the limits
     const added = await db.prepare(
-      "INSERT INTO messages(uid, name, text, reply_id, web, at) SELECT ?1, ?2, ?3, ?4, 1, ?5 WHERE " +
+      "INSERT INTO messages(uid, name, text, reply_id, web, at, kind, file_id, send_id, send_type) SELECT ?1, ?2, ?3, ?4, 1, ?5, ?6, ?7, ?8, ?9 WHERE " +
       "NOT EXISTS(SELECT 1 FROM messages WHERE uid=?1 AND at > ?5-3) AND " +
       "(SELECT COUNT(*) FROM messages WHERE uid=?1 AND at > ?5-60) < 8 AND " +
       "(SELECT COUNT(*) FROM messages WHERE web=1 AND at > ?5-60) < 18 AND " +
-      "NOT EXISTS(SELECT 1 FROM messages WHERE uid=?1 AND text=?3 AND at > ?5-60)")
-      .bind(me.uid, me.name, text, parent?.id ?? null, t).run();
+      "NOT EXISTS(SELECT 1 FROM messages WHERE uid=?1 AND text=?3 AND send_id IS ?8 AND at > ?5-60)")
+      .bind(me.uid, me.name, text, parent?.id ?? null, t, src?.kind ?? null, src?.file_id ?? null, src?.send_id ?? null, src?.send_type ?? null).run();
     if (!added.meta.changes) return fail("Slow down. Wait a moment and don't repeat messages.", 429);
     const id = added.meta.last_row_id;
-    const sent = await tg(env, "sendMessage", {
-      chat_id: env.GROUP_ID, text: `${me.name} (web):\n${text}`,
-      link_preview_options: { is_disabled: true },
-      ...(parent?.tg_id ? { reply_parameters: { message_id: parent.tg_id, allow_sending_without_reply: true } } : {}) });
+    const replyTo = parent?.tg_id ? { reply_parameters: { message_id: parent.tg_id, allow_sending_without_reply: true } } : {};
+    const who = `${me.name} (web)`;
+    // Stickers have no caption, so the sender's name goes on a label under the sticker
+    const sent = !src ? await tg(env, "sendMessage", { chat_id: env.GROUP_ID, text: `${who}:\n${text}`, link_preview_options: { is_disabled: true }, ...replyTo })
+      : src.send_type === "gif" ? await tg(env, "sendAnimation", { chat_id: env.GROUP_ID, animation: src.send_id, caption: who, ...replyTo })
+      : await tg(env, "sendSticker", { chat_id: env.GROUP_ID, sticker: src.send_id, reply_markup: { inline_keyboard: [[{ text: who, callback_data: "x" }]] }, ...replyTo });
     if (!sent.ok) {
       await db.prepare("DELETE FROM messages WHERE id=?").bind(id).run();
       return fail("Telegram did not accept the message. Try again.", 502);
@@ -219,18 +273,20 @@ async function onTelegram(env, update) {
   }
   if (command) return;
 
-  const kind = ["photo", "sticker", "video", "voice", "audio", "document", "animation", "poll"].find(k => m[k]);
-  const text = (m.text || [kind && `[${kind}]`, m.sticker?.emoji, m.caption].filter(Boolean).join(" ")).slice(0, 2000);
+  const md = media(m);
+  const other = ["video", "video_note", "voice", "audio", "document", "poll"].find(k => m[k]);
+  const text = (md?.label || m.text || [other && `[${other}]`, m.caption].filter(Boolean).join(" ")).slice(0, 2000);
   if (!text) return;
 
   if (update.edited_message) {
-    await db.prepare("UPDATE messages SET text=? WHERE tg_id=? AND web=0").bind(text, m.message_id).run();
+    await db.prepare("UPDATE messages SET text=?, cap=? WHERE tg_id=? AND web=0").bind(text, m.caption ?? null, m.message_id).run();
     return;
   }
   const name = anonymous ? m.chat.title : [m.from.first_name, m.from.last_name].filter(Boolean).join(" ");
   const parent = m.reply_to_message ? await db.prepare("SELECT id FROM messages WHERE tg_id=?").bind(m.reply_to_message.message_id).first() : null;
-  await db.prepare("INSERT OR IGNORE INTO messages(tg_id, uid, name, text, reply_id, web, at) VALUES(?,?,?,?,?,0,?)")
-    .bind(m.message_id, anonymous ? null : String(m.from.id), name, text, parent?.id ?? null, m.date).run();
+  await db.prepare("INSERT OR IGNORE INTO messages(tg_id, uid, name, text, reply_id, web, at, kind, file_id, send_id, send_type, cap) VALUES(?,?,?,?,?,0,?,?,?,?,?,?)")
+    .bind(m.message_id, anonymous ? null : String(m.from.id), name, text, parent?.id ?? null, m.date,
+      md?.kind ?? null, md?.file_id ?? null, md?.send_id ?? null, md?.send_type ?? null, m.caption ?? null).run();
   await trim(db);
 }
 
