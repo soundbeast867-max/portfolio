@@ -97,11 +97,18 @@ async function fileUrl(env, key) {
 async function file(request, env, url) {
   const key = url.searchParams.get("k") || "", exp = url.searchParams.get("e"), id = Number(key.slice(1));
   if (!(Number(exp) > now()) || !same(url.searchParams.get("s"), await sign(env, `file.${key}.${exp}`))) return fail("no", 403);
+  if (key === "g0") {
+    const chat = await tg(env, "getChat", { chat_id: env.GROUP_ID });
+    return sendFile(request, env, chat.result?.photo?.big_file_id);
+  }
   const sql = key[0] === "m" ? "SELECT file_id FROM messages WHERE id=? AND deleted=0"
     : `SELECT ${key[0] === "t" ? "COALESCE(thumb, file_id)" : "file_id"} AS file_id FROM stickers WHERE id=?`;
   const row = await env.DB.prepare(sql).bind(id).first();
-  if (!row?.file_id) return fail("Not found.", 404);
-  const info = await tg(env, "getFile", { file_id: row.file_id });
+  return sendFile(request, env, row?.file_id);
+}
+async function sendFile(request, env, fileId) {
+  if (!fileId) return fail("Not found.", 404);
+  const info = await tg(env, "getFile", { file_id: fileId });
   if (!info.ok) return fail("File unavailable.", 404);
   const range = request.headers.get("range");
   const r = await fetch(`https://api.telegram.org/file/bot${env.BOT_TOKEN}/${info.result.file_path}`, { headers: range ? { range } : {} });
@@ -211,6 +218,33 @@ async function api(request, env, url) {
       gifs: await Promise.all(shared.filter(m => m.send_type === "gif").map(old)) });
   }
 
+  if (path === "/api/info" && !post) {
+    const [chat, count] = await Promise.all([tg(env, "getChat", { chat_id: env.GROUP_ID }), tg(env, "getChatMemberCount", { chat_id: env.GROUP_ID })]);
+    const rows = async where => (await db.prepare(`SELECT id, name, text, at, kind, file_id FROM messages WHERE deleted=0 AND ${where} ORDER BY id DESC LIMIT 60`).all()).results;
+    const shape = async list => Promise.all(list.map(async ({ file_id, ...m }) => ({ ...m, url: file_id ? await fileUrl(env, "m" + m.id) : null })));
+    // Bots cannot list a group's members, so this shows people who have written
+    const members = (await db.prepare("SELECT name, MAX(at) AS at FROM messages WHERE uid IS NOT NULL GROUP BY uid ORDER BY at DESC LIMIT 100").all()).results;
+    return json({
+      title: chat.result?.title || "Guild Chat", about: chat.result?.description || "",
+      link: chat.result?.username ? `https://t.me/${chat.result.username}` : null,
+      photo: chat.result?.photo ? await fileUrl(env, "g0") : null,
+      count: count.ok ? count.result : null, members,
+      media: await shape(await rows("kind IN ('img','vid','video','round') AND send_type IS NOT 'sticker'")),
+      files: await shape(await rows("kind IN ('doc','audio')")),
+      links: await shape(await rows("text LIKE '%http%'")) });
+  }
+
+  // Admins add a sticker pack from its t.me/addstickers link
+  if (path === "/api/pack" && post) {
+    if (!await isAdmin(env, me.uid)) return fail("Only admins can add packs.", 403);
+    const { link } = await request.json().catch(() => ({}));
+    const name = String(link || "").trim().match(/^(?:(?:https?:\/\/)?t\.me\/addstickers\/)?([A-Za-z0-9_]{1,64})\/?$/)?.[1];
+    if (!name) return fail("Paste a link like t.me/addstickers/PackName", 400);
+    await addPack(env, name);
+    if (!await db.prepare("SELECT 1 FROM packs WHERE name=?").bind(name).first()) return fail("Pack not found, or you already have 20 packs.", 404);
+    return json({ ok: true });
+  }
+
   if (path === "/api/send" && post) {
     const upload = (request.headers.get("content-type") || "").startsWith("multipart/");
     if (upload && Number(request.headers.get("content-length")) > MAX_FILE + 100000) return fail("The file must be under 20 MB.", 413);
@@ -266,7 +300,9 @@ async function api(request, env, url) {
       else form.set("caption", who);
       if (extra.reply_parameters) form.set("reply_parameters", JSON.stringify(extra.reply_parameters));
       sent = await tg(env, method, form);
-    } else if (!src) sent = await tg(env, "sendMessage", { chat_id: env.GROUP_ID, text: `${who}:\n${text}`, link_preview_options: { is_disabled: true }, ...extra });
+    } else if (typed && /^\/\w+/.test(text) && await isAdmin(env, me.uid))
+      sent = await tg(env, "sendMessage", { chat_id: env.GROUP_ID, text, ...extra });   // no name in front, so bots can read the command
+    else if (!src) sent = await tg(env, "sendMessage", { chat_id: env.GROUP_ID, text: `${who}:\n${text}`, link_preview_options: { is_disabled: true }, ...extra });
     else if (src.send_type === "gif") sent = await tg(env, "sendAnimation", { chat_id: env.GROUP_ID, animation: src.send_id, caption: who, ...extra });
     else sent = await tg(env, "sendSticker", { chat_id: env.GROUP_ID, sticker: src.send_id, reply_markup: label, ...extra });
 
