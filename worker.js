@@ -1,5 +1,5 @@
 // Guild Chat server. Secrets (set in Cloudflare): BOT_TOKEN, GROUP_ID
-const MAX_LEN = 500, KEEP = 500, SESSION_DAYS = 7;
+const MAX_LEN = 500, KEEP = 500, SESSION_DAYS = 7, MAX_FILE = 20 * 1024 * 1024, MAX_PACKS = 20;
 const enc = new TextEncoder();
 let ready = false, jwks = null;
 
@@ -23,8 +23,9 @@ const same = (a, b) => {
 };
 
 async function tg(env, method, body) {
+  const form = body instanceof FormData;
   const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    method: "POST", headers: form ? {} : { "content-type": "application/json" }, body: form ? body : JSON.stringify(body) });
   return r.json();
 }
 async function isAdmin(env, uid) {
@@ -38,6 +39,8 @@ async function setup(db) {
   await db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, tg_id INTEGER UNIQUE, uid TEXT, name TEXT, text TEXT, reply_id INTEGER, web INTEGER, deleted INTEGER DEFAULT 0, at INTEGER)"),
     db.prepare("CREATE INDEX IF NOT EXISTS by_user ON messages(uid, at)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS packs(name TEXT PRIMARY KEY, title TEXT)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS stickers(id INTEGER PRIMARY KEY AUTOINCREMENT, pack TEXT, file_id TEXT, thumb TEXT, kind TEXT, emoji TEXT)"),
     db.prepare("CREATE TABLE IF NOT EXISTS bans(uid TEXT PRIMARY KEY, at INTEGER)")
   ]);
   for (const col of ["kind", "file_id", "send_id", "send_type", "cap"])
@@ -84,16 +87,19 @@ async function session(env, request) {
   return s.exp > now() ? s : null;
 }
 
-// ---------- Stickers, GIFs, photos ----------
+// ---------- Stickers, GIFs, photos, files ----------
 // Signed link: the bot token never reaches the visitor. Changes once a day, so phones can cache it.
-async function fileUrl(env, id) {
+async function fileUrl(env, key) {
   const exp = (Math.floor(now() / 86400) + 2) * 86400;
-  return `/api/file?m=${id}&e=${exp}&s=${await sign(env, `file.${id}.${exp}`)}`;
+  return `/api/file?k=${key}&e=${exp}&s=${await sign(env, `file.${key}.${exp}`)}`;
 }
+// key: m5 = chat message 5, p5 = pack sticker 5, t5 = its small preview
 async function file(request, env, url) {
-  const id = url.searchParams.get("m"), exp = url.searchParams.get("e");
-  if (!(Number(exp) > now()) || !same(url.searchParams.get("s"), await sign(env, `file.${id}.${exp}`))) return fail("no", 403);
-  const row = await env.DB.prepare("SELECT file_id FROM messages WHERE id=? AND deleted=0").bind(Number(id)).first();
+  const key = url.searchParams.get("k") || "", exp = url.searchParams.get("e"), id = Number(key.slice(1));
+  if (!(Number(exp) > now()) || !same(url.searchParams.get("s"), await sign(env, `file.${key}.${exp}`))) return fail("no", 403);
+  const sql = key[0] === "m" ? "SELECT file_id FROM messages WHERE id=? AND deleted=0"
+    : `SELECT ${key[0] === "t" ? "COALESCE(thumb, file_id)" : "file_id"} AS file_id FROM stickers WHERE id=?`;
+  const row = await env.DB.prepare(sql).bind(id).first();
   if (!row?.file_id) return fail("Not found.", 404);
   const info = await tg(env, "getFile", { file_id: row.file_id });
   if (!info.ok) return fail("File unavailable.", 404);
@@ -101,21 +107,43 @@ async function file(request, env, url) {
   const r = await fetch(`https://api.telegram.org/file/bot${env.BOT_TOKEN}/${info.result.file_path}`, { headers: range ? { range } : {} });
   if (!r.ok) return fail("File unavailable.", 404);
   const ext = info.result.file_path.split(".").pop().toLowerCase();
-  const headers = new Headers({
-    "content-type": { webp: "image/webp", webm: "video/webm", mp4: "video/mp4", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png" }[ext] || "application/octet-stream",
+  const type = { webp: "image/webp", webm: "video/webm", mp4: "video/mp4", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png",
+    oga: "audio/ogg", ogg: "audio/ogg", mp3: "audio/mpeg", m4a: "audio/mp4" }[ext];
+  const headers = new Headers({ "content-type": type || "application/octet-stream",
     "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff", "accept-ranges": "bytes" });
+  if (!type) headers.set("content-disposition", "attachment");   // never open unknown files inside the site
   for (const h of ["content-range", "content-length"]) if (r.headers.get(h)) headers.set(h, r.headers.get(h));
   return new Response(r.body, { status: r.status, headers });
 }
+// What a Telegram message contains, in the shape the website needs
 function media(m) {
   const s = m.sticker;
-  if (s) {
-    return { kind: s.is_video ? "video" : s.is_animated ? "tgs" : "img", file_id: s.file_id,
-      send_id: s.file_id, send_type: "sticker", label: `Sticker ${s.emoji || ""}`.trim() };
-  }
-  if (m.animation) return { kind: "video", file_id: m.animation.file_id, send_id: m.animation.file_id, send_type: "gif", label: "GIF" };
-  if (m.photo) return { kind: "img", file_id: m.photo.at(-1).file_id, label: "Photo" };
+  if (s) return { kind: s.is_video ? "video" : s.is_animated ? "tgs" : "img", file_id: s.file_id,
+    send_id: s.file_id, send_type: "sticker", label: `Sticker ${s.emoji || ""}`.trim() };
+  const pick = (f, kind, label, extra = {}) => ({ kind, label, file_id: f.file_size > MAX_FILE ? null : f.file_id, ...extra });
+  if (m.animation) return pick(m.animation, "video", "GIF", { send_id: m.animation.file_id, send_type: "gif" });
+  if (m.photo) return pick(m.photo.at(-1), "img", "Photo");
+  if (m.video) return pick(m.video, "vid", "Video");
+  if (m.video_note) return pick(m.video_note, "round", "Video message");
+  if (m.voice) return pick(m.voice, "audio", "Voice message");
+  if (m.audio) return pick(m.audio, "audio", `Audio ${m.audio.file_name || ""}`.trim());
+  if (m.document) return pick(m.document, "doc", `📎 ${m.document.file_name || "File"}`);
   return null;
+}
+
+// A whole sticker pack, added when an admin sends one of its stickers in the group
+async function addPack(env, name) {
+  const db = env.DB;
+  if (await db.prepare("SELECT 1 FROM packs WHERE name=?").bind(name).first()) return;
+  if ((await db.prepare("SELECT COUNT(*) AS n FROM packs").first()).n >= MAX_PACKS) return;
+  const set = await tg(env, "getStickerSet", { name });
+  if (!set.ok) return;
+  const rows = set.result.stickers.slice(0, 120).map(x => [x.file_id, x.thumbnail?.file_id ?? null, x.is_video ? "video" : x.is_animated ? "tgs" : "img", x.emoji || ""]);
+  // one query for the whole pack, to stay inside the free plan's limits
+  await db.batch([
+    db.prepare("INSERT OR IGNORE INTO packs(name, title) VALUES(?, ?)").bind(name, set.result.title),
+    db.prepare("INSERT INTO stickers(pack, file_id, thumb, kind, emoji) SELECT ?1, json_extract(value,'$[0]'), json_extract(value,'$[1]'), json_extract(value,'$[2]'), json_extract(value,'$[3]') FROM json_each(?2)").bind(name, JSON.stringify(rows))
+  ]);
 }
 
 // ---------- Website API ----------
@@ -163,25 +191,44 @@ async function api(request, env, url) {
       "SELECT m.id, m.uid, m.name, m.text, m.web, m.at, m.kind, m.file_id, m.send_type, m.cap, r.name AS rname, r.text AS rtext FROM messages m " +
       "LEFT JOIN messages r ON r.id = m.reply_id AND r.deleted = 0 WHERE m.deleted = 0 ORDER BY m.id DESC LIMIT 50").all();
     const messages = await Promise.all(results.reverse().map(async ({ uid, file_id, ...m }) => (
-      { ...m, mine: uid === me.uid, url: file_id ? await fileUrl(env, m.id) : null })));
+      { ...m, mine: uid === me.uid, url: file_id ? await fileUrl(env, "m" + m.id) : null })));
     return json({ messages });
   }
 
-  // Stickers and GIFs already shared in the group, to send again
+  // Sticker packs plus GIFs and stickers already shared in the group
   if (path === "/api/tray" && !post) {
-    const { results } = await db.prepare(
-      "SELECT MAX(id) AS id, kind, send_type FROM messages WHERE deleted=0 AND send_type IS NOT NULL AND file_id IS NOT NULL " +
-      "GROUP BY send_id ORDER BY id DESC LIMIT 24").all();
-    return json({ items: await Promise.all(results.map(async m => ({ ...m, url: await fileUrl(env, m.id) }))) });
+    const packs = (await db.prepare("SELECT name, title FROM packs").all()).results;
+    const all = (await db.prepare("SELECT id, pack, kind, thumb, emoji FROM stickers ORDER BY id").all()).results;
+    const shared = (await db.prepare(
+      "SELECT MAX(id) AS id, kind, send_type, text FROM messages WHERE deleted=0 AND send_type IS NOT NULL AND file_id IS NOT NULL " +
+      "GROUP BY send_id ORDER BY id DESC LIMIT 40").all()).results;
+    const sticker = async x => ({ id: "p" + x.id, kind: x.kind, text: x.emoji, url: await fileUrl(env, "p" + x.id),
+      preview: x.thumb ? await fileUrl(env, "t" + x.id) : null });
+    const old = async m => ({ id: "m" + m.id, kind: m.kind, text: m.text, url: await fileUrl(env, "m" + m.id) });
+    return json({
+      packs: await Promise.all(packs.map(async k => ({ title: k.title, items: await Promise.all(all.filter(x => x.pack === k.name).map(sticker)) }))),
+      stickers: await Promise.all(shared.filter(m => m.send_type === "sticker").map(old)),
+      gifs: await Promise.all(shared.filter(m => m.send_type === "gif").map(old)) });
   }
 
   if (path === "/api/send" && post) {
-    const input = await request.json().catch(() => ({}));
-    const src = input.sticker ? await db.prepare("SELECT text, kind, file_id, send_id, send_type FROM messages WHERE id=? AND deleted=0 AND send_type IS NOT NULL").bind(Number(input.sticker)).first() : null;
-    if (input.sticker && !src) return fail("That sticker is gone.", 404);
-    const text = src ? src.text : String(input.text || "").trim();
-    if (!text || text.length > MAX_LEN) return fail(`Write 1 to ${MAX_LEN} characters.`, 400);
-    if (!src && /(https?:\/\/|www\.|t\.me\/)/i.test(text) && !await isAdmin(env, me.uid)) return fail("Links are not allowed.", 400);
+    const upload = (request.headers.get("content-type") || "").startsWith("multipart/");
+    if (upload && Number(request.headers.get("content-length")) > MAX_FILE + 100000) return fail("The file must be under 20 MB.", 413);
+    const input = upload ? Object.fromEntries(await request.formData()) : await request.json().catch(() => ({}));
+    const up = upload ? input.file : null;
+    if (upload && (!up?.size || up.size > MAX_FILE)) return fail("The file must be under 20 MB.", 413);
+    let src = null;
+    if (input.sticker) {
+      const key = String(input.sticker), id = Number(key.slice(1));
+      src = key[0] === "p"
+        ? await db.prepare("SELECT kind, file_id, file_id AS send_id, 'sticker' AS send_type, TRIM('Sticker ' || emoji) AS text FROM stickers WHERE id=?").bind(id).first()
+        : await db.prepare("SELECT text, kind, file_id, send_id, send_type FROM messages WHERE id=? AND deleted=0 AND send_type IS NOT NULL").bind(id).first();
+      if (!src) return fail("That sticker is gone.", 404);
+    }
+    const typed = !src && !up;
+    const text = up ? `upload ${up.name} ${up.size}` : src ? src.text : String(input.text || "").trim();
+    if (typed && (!text || text.length > MAX_LEN)) return fail(`Write 1 to ${MAX_LEN} characters.`, 400);
+    if (typed && /(https?:\/\/|www\.|t\.me\/)/i.test(text) && !await isAdmin(env, me.uid)) return fail("Links are not allowed.", 400);
     const parent = input.reply ? await db.prepare("SELECT id, tg_id FROM messages WHERE id=? AND deleted=0").bind(Number(input.reply)).first() : null;
     const t = now();
     // One statement, so two fast taps cannot slip past the limits
@@ -194,17 +241,42 @@ async function api(request, env, url) {
       .bind(me.uid, me.name, text, parent?.id ?? null, t, src?.kind ?? null, src?.file_id ?? null, src?.send_id ?? null, src?.send_type ?? null).run();
     if (!added.meta.changes) return fail("Slow down. Wait a moment and don't repeat messages.", 429);
     const id = added.meta.last_row_id;
-    const replyTo = parent?.tg_id ? { reply_parameters: { message_id: parent.tg_id, allow_sending_without_reply: true } } : {};
+
     const who = `${me.name} (web)`;
-    // Stickers have no caption, so the sender's name goes on a label under the sticker
-    const sent = !src ? await tg(env, "sendMessage", { chat_id: env.GROUP_ID, text: `${who}:\n${text}`, link_preview_options: { is_disabled: true }, ...replyTo })
-      : src.send_type === "gif" ? await tg(env, "sendAnimation", { chat_id: env.GROUP_ID, animation: src.send_id, caption: who, ...replyTo })
-      : await tg(env, "sendSticker", { chat_id: env.GROUP_ID, sticker: src.send_id, reply_markup: { inline_keyboard: [[{ text: who, callback_data: "x" }]] }, ...replyTo });
+    const extra = {};
+    if (parent?.tg_id) extra.reply_parameters = { message_id: parent.tg_id, allow_sending_without_reply: true };
+    // Stickers and round videos have no caption, so the sender's name goes on a label underneath
+    const label = { inline_keyboard: [[{ text: who, callback_data: "x" }]] };
+    let sent;
+    if (up) {
+      const type = up.type.split(";")[0];
+      const [method, field] =
+        input.as === "round" && type === "video/mp4" ? ["sendVideoNote", "video_note"]
+        : input.as === "voice" && ["audio/mp4", "audio/ogg", "audio/mpeg"].includes(type) ? ["sendVoice", "voice"]
+        : input.as ? ["sendDocument", "document"]
+        : type === "image/gif" ? ["sendAnimation", "animation"]
+        : ["image/jpeg", "image/png", "image/webp"].includes(type) && up.size < 10e6 ? ["sendPhoto", "photo"]
+        : type === "video/mp4" ? ["sendVideo", "video"]
+        : ["audio/mpeg", "audio/mp4"].includes(type) ? ["sendAudio", "audio"]
+        : ["sendDocument", "document"];
+      const form = new FormData();
+      form.set("chat_id", env.GROUP_ID);
+      form.set(field, up, up.name);
+      if (method === "sendVideoNote") form.set("reply_markup", JSON.stringify(label));
+      else form.set("caption", who);
+      if (extra.reply_parameters) form.set("reply_parameters", JSON.stringify(extra.reply_parameters));
+      sent = await tg(env, method, form);
+    } else if (!src) sent = await tg(env, "sendMessage", { chat_id: env.GROUP_ID, text: `${who}:\n${text}`, link_preview_options: { is_disabled: true }, ...extra });
+    else if (src.send_type === "gif") sent = await tg(env, "sendAnimation", { chat_id: env.GROUP_ID, animation: src.send_id, caption: who, ...extra });
+    else sent = await tg(env, "sendSticker", { chat_id: env.GROUP_ID, sticker: src.send_id, reply_markup: label, ...extra });
+
     if (!sent.ok) {
       await db.prepare("DELETE FROM messages WHERE id=?").bind(id).run();
       return fail("Telegram did not accept the message. Try again.", 502);
     }
-    await db.prepare("UPDATE messages SET tg_id=? WHERE id=?").bind(sent.result.message_id, id).run();
+    const md = up ? media(sent.result) : null;
+    await db.prepare("UPDATE messages SET tg_id=?1, text=COALESCE(?2, text), kind=COALESCE(?3, kind), file_id=COALESCE(?4, file_id), send_id=COALESCE(?5, send_id), send_type=COALESCE(?6, send_type) WHERE id=?7")
+      .bind(sent.result.message_id, md?.label ?? null, md?.kind ?? null, md?.file_id ?? null, md?.send_id ?? null, md?.send_type ?? null, id).run();
     await trim(db);
     return json({ ok: true });
   }
@@ -248,7 +320,7 @@ async function onTelegram(env, update) {
   if (String(chat) !== String(env.GROUP_ID)) return;
 
   const anonymous = m.sender_chat?.id === chat;
-  if (["/id", "/del", "/ban", "/unban"].includes(command)) {
+  if (["/id", "/del", "/ban", "/unban", "/delpack"].includes(command)) {
     if (!anonymous && !await isAdmin(env, m.from.id)) return;
     if (command === "/id") return void await say(`Group ID: ${chat}`);
     if (command === "/unban") {
@@ -258,6 +330,12 @@ async function onTelegram(env, update) {
       return void await say("Unbanned.");
     }
     const target = m.reply_to_message;
+    if (command === "/delpack") {
+      const name = target?.sticker?.set_name;
+      if (!name) return void await say("Reply to a sticker with /delpack");
+      await db.batch([db.prepare("DELETE FROM stickers WHERE pack=?").bind(name), db.prepare("DELETE FROM packs WHERE name=?").bind(name)]);
+      return void await say("Pack removed.");
+    }
     if (!target) return void await say(`Reply to a message with ${command}`);
     const row = await db.prepare("SELECT id, uid, web FROM messages WHERE tg_id=?").bind(target.message_id).first();
     if (command === "/del") {
@@ -273,9 +351,10 @@ async function onTelegram(env, update) {
   }
   if (command) return;
 
+  if (m.sticker?.set_name && !update.edited_message && (anonymous || await isAdmin(env, m.from.id))) await addPack(env, m.sticker.set_name);
+
   const md = media(m);
-  const other = ["video", "video_note", "voice", "audio", "document", "poll"].find(k => m[k]);
-  const text = (md?.label || m.text || [other && `[${other}]`, m.caption].filter(Boolean).join(" ")).slice(0, 2000);
+  const text = (md?.label || m.text || (m.poll ? `Poll: ${m.poll.question}` : "")).slice(0, 2000);
   if (!text) return;
 
   if (update.edited_message) {
