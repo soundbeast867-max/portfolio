@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rudra Agrahari</title>
+<meta name="description" content="Portfolio of Rudra Agrahari">
+<style>
+:root{--bg:#0b0d14;--card:#141826;--line:#2a3150;--text:#e8ebf5;--dim:#9aa3bf;--glow:#5ad1ff;--violet:#9b7bff}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);font:16px/1.6 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:16px}
+header{text-align:center;padding:32px 0 16px}
+header svg{width:120px;height:120px}
+h1{font-size:2rem;line-height:1.2;margin:12px 0 4px}
+h2{font-size:1.1rem;margin-bottom:10px;color:var(--glow)}
+p{color:var(--dim)}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:16px}
+.status{border:2px solid var(--glow);box-shadow:0 0 18px #5ad1ff44,inset 0 0 24px #5ad1ff14}
+.status h2{text-align:center;letter-spacing:4px}
+.row{display:flex;justify-content:space-between;border-bottom:1px dashed var(--line);padding:4px 0}
+.row span{color:var(--dim)}
+.stat{margin-top:12px}
+.stat .row{border:0;padding:0 0 4px}
+.track{height:10px;background:#0006;border-radius:9px;overflow:hidden}
+.fill{height:100%;width:0;background:linear-gradient(90deg,var(--violet),var(--glow));transition:width 1.4s ease-out}
+.btn{display:block;text-align:center;padding:14px;border-radius:10px;background:linear-gradient(90deg,var(--violet),var(--glow));color:#08101c;font-weight:700;text-decoration:none}
+footer{text-align:center;color:var(--dim);font-size:.85rem;padding:24px 0}
+#guild.on{padding:0;overflow:hidden}
+#guild.on>h2,#guild.on>#note{padding:0 14px}
+#room{display:flex;flex-direction:column;height:75vh;height:75dvh;background:#0e1621}
+#room.full{position:fixed;inset:0;height:auto;z-index:9}
+.top{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#17212b}
+.msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:10px 8px;display:flex;flex-direction:column;gap:6px;background-image:radial-gradient(#ffffff0d 1px,transparent 1.5px);background-size:22px 22px}
+.line{display:flex;gap:6px;align-items:flex-end;flex-shrink:0}
+.line.mine{justify-content:flex-end}
+.ava{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#08101c;flex-shrink:0}
+.msg{max-width:80%;background:#182533;border-radius:16px 16px 16px 4px;padding:6px 10px;overflow-wrap:anywhere;white-space:pre-wrap}
+.mine .msg{background:#2b5278;border-radius:16px 16px 4px 16px}
+.msg.bare{background:none;padding:0}
+.msg b{font-size:.85rem;display:block}
+.media{display:block;max-width:100%;max-height:240px;border-radius:10px;min-width:60px}
+.bare .media{max-height:170px;max-width:170px}
+.tgs,.bare .tgs{width:170px;height:170px}
+.tray .tgs{width:72px;height:72px}
+.time{display:block;text-align:right;font-size:.7rem;color:#8aa0b8;line-height:1.2}
+.quote{border-left:3px solid var(--glow);padding-left:8px;color:var(--dim);font-size:.8rem;margin:2px 0;max-height:2.8em;overflow:hidden}
+.acts{display:none}
+.open .acts{display:block}
+.act{background:none;border:0;color:var(--glow);font:inherit;font-size:.85rem;padding:4px 14px 4px 0;cursor:pointer}
+.panel{display:flex;flex-wrap:wrap;gap:6px;max-height:180px;overflow-y:auto;padding:8px;background:#17212b}
+.panel button{background:none;border:0;cursor:pointer;font-size:1.6rem;width:44px;height:44px;color:var(--text)}
+.panel.tray button{width:72px;height:72px}
+.tray .media{width:72px;height:72px;object-fit:contain}
+.panel p{font-size:.85rem}
+.chatform{display:flex;gap:6px;align-items:center;padding:8px;background:#17212b}
+.chatform input{flex:1;min-width:0;background:#0e1621;border:0;border-radius:20px;color:var(--text);padding:10px 14px;font:inherit}
+.icon{background:none;border:0;color:var(--text);font-size:1.4rem;cursor:pointer;width:36px;height:40px}
+button.btn{border:0;font:inherit;font-weight:700;cursor:pointer}
+.chatform .btn{width:42px;height:42px;border-radius:50%;padding:0}
+#replying{padding:4px 12px;background:#17212b;font-size:.85rem}
+#login{width:100%}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){.fill{transition:none}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<svg viewBox="0 0 120 120" role="img" aria-label="Hooded adventurer emblem">
+<circle cx="60" cy="60" r="57" fill="#141826" stroke="#5ad1ff" stroke-width="3"/>
+<path d="M26 103C24 58 36 22 60 17c24 5 36 41 34 86q-34 24-68 0z" fill="#2c2455"/>
+<path d="M40 62c0-20 9-29 20-31 11 2 20 11 20 31 0 17-10 27-20 31-10-4-20-14-20-31z" fill="#07080d"/>
+<path d="M45 61l11 3-9 3zM75 61l-11 3 9 3z" fill="#5ad1ff"/>
+<path d="M60 93l-9 17h18z" fill="#9b7bff"/>
+</svg>
+<h1 id="name">Rudra Agrahari</h1>
+<p id="intro"></p>
+</header>
+
+<section><h2>About Me</h2><p id="about"></p></section>
+
+<section class="status" id="status">
+<h2>STATUS</h2>
+<div class="row"><span>Name</span><b>Rudra Agrahari</b></div>
+<div class="row"><span>Level</span><b id="level"></b></div>
+<div class="row"><span>Class</span><b id="cls"></b></div>
+<div id="stats"></div>
+</section>
+
+<section id="guild"><h2>Guild Chat</h2>
+<div id="gate"><p>Log in with Telegram to read and join the chat.</p>
+<p id="inapp" hidden>If login does nothing here, open this page in Chrome (menu ⋮ → Open in browser).</p>
+<button class="btn" id="login" type="button" disabled>Log in with Telegram</button></div>
+<div id="room" hidden>
+<div class="top"><button class="act" type="button" id="full">⛶ Full screen</button><button class="act" type="button" id="logout">Log out</button></div>
+<div class="msgs" id="msgs"></div>
+<p id="replying" hidden><span></span> <button class="act" type="button" id="cancel">Cancel</button></p>
+<div class="panel" id="emojis" hidden></div>
+<div class="panel tray" id="tray" hidden></div>
+<form class="chatform" id="form">
+<button class="icon" type="button" id="emo" aria-label="Emoji">😊</button>
+<button class="icon" type="button" id="stk" aria-label="Stickers and GIFs">🏷️</button>
+<input id="text" maxlength="500" placeholder="Message" autocomplete="off"><button class="btn" aria-label="Send">➤</button></form>
+</div>
+<p id="note"></p>
+</section>
+
+<section><h2>Instagram</h2><div id="insta"></div></section>
+<footer>© Rudra Agrahari</footer>
+</main>
+
+<script>
+// ===== CHANGE YOUR DETAILS HERE =====
+const ME = {
+  intro: "Welcome to my corner of the internet.",
+  about: "Hi, I'm Rudra. More about me is coming soon.",
+  level: 1,
+  cls: "Adventurer",
+  stats: { Creativity: 80, Learning: 90, Focus: 65, Teamwork: 70 },
+  instagram: "Rudraagarahari07"   // your username, without @
+};
+// ====================================
+const $ = id => document.getElementById(id);
+$("intro").textContent = ME.intro;
+$("about").textContent = ME.about;
+$("level").textContent = ME.level;
+$("cls").textContent = ME.cls;
+
+for (const [label, value] of Object.entries(ME.stats)) {
+  $("stats").insertAdjacentHTML("beforeend",
+    `<div class="stat"><div class="row"><span>${label}</span><b>${value}</b></div>
+     <div class="track"><div class="fill" data-v="${value}"></div></div></div>`);
+}
+const fill = () => document.querySelectorAll(".fill").forEach(f => f.style.width = f.dataset.v + "%");
+if ("IntersectionObserver" in window) {
+  new IntersectionObserver((e, o) => {
+    if (e[0].isIntersecting) { fill(); o.disconnect(); }
+  }, { threshold: 0.3 }).observe($("status"));
+} else fill();
+
+if (ME.instagram) {
+  const a = document.createElement("a");
+  a.className = "btn";
+  a.href = "https://instagram.com/" + encodeURIComponent(ME.instagram);
+  a.textContent = "Follow";
+  $("insta").append(a);
+} else $("insta").innerHTML = "<p>Link coming soon.</p>";
+</script>
+<script src="https://oauth.telegram.org/js/telegram-login.js" async></script>
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const store = {
+  get() { try { return JSON.parse(localStorage.getItem("guild")); } catch { return null; } },
+  set(v) { try { v ? localStorage.setItem("guild", JSON.stringify(v)) : localStorage.removeItem("guild"); } catch {} }
+};
+let me = store.get(), reply = null, last = "", visible = false, busy = false;
+const note = t => $("note").textContent = t || "";
+
+async function call(path, body) {
+  const r = await fetch("/api/" + path, {
+    method: body ? "POST" : "GET",
+    headers: me ? { authorization: "Bearer " + me.token } : {},
+    body: body ? JSON.stringify(body) : undefined });
+  const d = await r.json().catch(() => ({ error: "Chat is offline." }));
+  if (r.status === 401 || r.status === 403 && /banned/.test(d.error)) logout();
+  if (!r.ok) throw new Error(d.error);
+  return d;
+}
+function show() {
+  $("gate").hidden = !!me;
+  $("room").hidden = !me;
+  $("guild").classList.toggle("on", !!me);
+  if (me) refresh(); else prepare();
+}
+function logout() { me = null; last = ""; shown = new Map(); $("msgs").replaceChildren(); $("room").classList.remove("full"); store.set(null); show(); }
+
+let config = null;
+async function prepare() {
+  $("login").disabled = true;
+  try {
+    config = await call("config");
+    if (!window.Telegram?.Login) return setTimeout(prepare, 1000);
+    $("login").disabled = false;
+  } catch (e) { note(e.message); }
+}
+$("login").onclick = () => {
+  note("");
+  Telegram.Login.auth({ client_id: config.clientId, scope: ["profile"], nonce: config.nonce }, async res => {
+    if (!res || res.error || !res.id_token) { note("Login was not completed."); return prepare(); }
+    try { me = await call("login", { id_token: res.id_token }); store.set(me); show(); }
+    catch (e) { note(e.message); prepare(); }
+  });
+};
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text) n.textContent = text;   // textContent keeps messages from running as code
+  return n;
+}
+function button(label, fn) {
+  const b = el("button", "act", label);
+  b.type = "button";
+  b.onclick = fn;
+  return b;
+}
+// Animated stickers (.tgs) are zipped animations. The "light" player cannot run scripts inside them.
+let player = null;
+const loadPlayer = () => player ||= new Promise((ok, no) => {
+  const s = document.createElement("script");
+  s.src = "https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie_light.min.js";
+  s.onload = () => ok(window.lottie);
+  s.onerror = () => { player = null; s.remove(); no(new Error("player")); };
+  document.head.append(s);
+});
+function animated(m) {
+  const n = document.createElement("div");
+  n.className = "media tgs";
+  let anim = null, loading = false, onScreen = false;
+  new IntersectionObserver(async ([e]) => {
+    onScreen = e.isIntersecting;
+    if (anim) return onScreen ? anim.play() : anim.pause();
+    if (!onScreen || loading) return;
+    loading = true;
+    try {
+      const r = await fetch(m.url);
+      if (!r.ok) throw new Error("file");
+      const data = await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).json();
+      const lottie = await loadPlayer();
+      n.textContent = "";
+      anim = lottie.loadAnimation({ container: n, renderer: "svg", loop: true, autoplay: onScreen, animationData: data });
+    } catch { n.textContent = (m.text || "").replace("Sticker", "").trim() || "Sticker"; loading = false; }
+  }).observe(n);
+  return n;
+}
+function mediaEl(m) {
+  if (m.kind === "tgs") return animated(m);
+  const n = document.createElement(m.kind === "video" ? "video" : "img");
+  n.className = "media";
+  if (m.kind === "video") { n.muted = n.autoplay = n.loop = n.playsInline = true; }
+  else n.alt = m.text || "Sticker";
+  n.src = m.url;
+  return n;
+}
+const colour = name => `hsl(${[...name].reduce((a, c) => (a * 31 + c.codePointAt(0)) % 360, 7)} 75% 70%)`;
+function bubble(m) {
+  const line = el("div", "line" + (m.mine ? " mine" : ""));
+  const d = el("div", "msg" + (m.send_type === "sticker" && m.url ? " bare" : ""));
+  if (!m.mine) {
+    const a = el("div", "ava", [...m.name][0]);
+    a.style.background = colour(m.name);
+    line.append(a);
+    const who = el("b", "", m.name + (m.web ? " · web" : ""));
+    who.style.color = colour(m.name);
+    d.append(who);
+  }
+  if (m.rname) d.append(el("div", "quote", m.rname + ": " + m.rtext));
+  if (m.url) {
+    const pic = mediaEl(m);
+    pic.addEventListener(m.kind === "video" ? "loadeddata" : "load", () => { const b = $("msgs"); if (b.scrollHeight - b.scrollTop - b.clientHeight < 300) b.scrollTop = b.scrollHeight; });
+    d.append(pic);
+    if (m.cap) d.append(el("div", "", m.cap));
+  } else d.append(el("div", "", m.text));
+  d.append(el("span", "time", new Date(m.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })));
+  const acts = el("div", "acts");
+  acts.append(button("Reply", () => {
+    reply = m.id;
+    $("replying").hidden = false;
+    $("replying").firstElementChild.textContent = "Replying to " + m.name;
+    $("text").focus();
+  }));
+  if (me.admin) acts.append(
+    button("Delete", () => moderate("delete", m, "Delete this message?")),
+    button("Ban", () => moderate("ban", m, "Ban " + m.name + "?")));
+  d.append(acts);
+  d.onclick = () => d.classList.toggle("open");   // tap a message for actions
+  line.append(d);
+  return line;
+}
+// Only changed messages are rebuilt, so GIFs keep playing
+let shown = new Map();
+function draw(list) {
+  const box = $("msgs"), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60 || !shown.size;
+  const next = new Map();
+  for (const m of list) {
+    const key = JSON.stringify(m), old = shown.get(m.id);
+    next.set(m.id, old?.key === key ? old : { key, node: bubble(m) });
+  }
+  for (const [id, o] of shown) if (next.get(id) !== o) o.node.remove();
+  let i = 0;
+  for (const o of next.values()) {
+    if (box.children[i] !== o.node) box.insertBefore(o.node, box.children[i] || null);
+    i++;
+  }
+  shown = next;
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+async function moderate(action, m, question) {
+  if (!confirm(question)) return;
+  try { await call(action, { id: m.id }); note(action === "ban" ? "Banned." : ""); last = ""; refresh(); }
+  catch (e) { note(e.message); }
+}
+async function refresh() {
+  if (!me || busy) return;
+  busy = true;
+  try {
+    const { messages } = await call("messages");
+    const key = JSON.stringify(messages);
+    if (key !== last) { last = key; draw(messages); }
+  } catch (e) { note(e.message); }
+  busy = false;
+}
+const stopReply = () => { reply = null; $("replying").hidden = true; };
+$("cancel").onclick = stopReply;
+$("logout").onclick = logout;
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  const text = $("text").value.trim();
+  if (!text) return;
+  note("");
+  try { await call("send", { text, reply }); $("text").value = ""; stopReply(); refresh(); }
+  catch (err) { note(err.message); }
+};
+$("full").onclick = () => {
+  const on = $("room").classList.toggle("full");
+  $("full").textContent = on ? "← Back" : "⛶ Full screen";
+  document.body.style.overflow = on ? "hidden" : "";
+  $("msgs").scrollTop = $("msgs").scrollHeight;
+};
+for (const e of "😀 😂 🤣 😊 😍 😘 😎 🤔 😅 😭 😡 🥺 😴 🤯 🥳 😏 🙄 😇 👍 👎 👏 🙏 💪 🤝 👀 🔥 ✨ ❤️ 💔 💯 🎉 ⚔️ 🛡️ 👑 🐱 🐶".split(" ")) {
+  const b = el("button", "", e);
+  b.type = "button";
+  b.onclick = () => { $("text").value += e; };
+  $("emojis").append(b);
+}
+$("emo").onclick = () => { $("tray").hidden = true; $("emojis").hidden = !$("emojis").hidden; };
+$("stk").onclick = async () => {
+  $("emojis").hidden = true;
+  if (!($("tray").hidden = !$("tray").hidden)) try {
+    const { items } = await call("tray");
+    $("tray").replaceChildren(...items.map(m => {
+      const b = el("button");
+      b.type = "button";
+      b.append(mediaEl(m));
+      b.onclick = async () => {
+        $("tray").hidden = true; note("");
+        try { await call("send", { sticker: m.id, reply }); stopReply(); refresh(); }
+        catch (e) { note(e.message); }
+      };
+      return b;
+    }));
+    if (!items.length) $("tray").append(el("p", "", "Stickers and GIFs sent in the group will appear here."));
+  } catch (e) { note(e.message); }
+};
+$("inapp").hidden = !/Instagram|FBAN|FBAV/.test(navigator.userAgent);
+new IntersectionObserver(e => { visible = e[0].isIntersecting; if (visible) refresh(); }).observe($("guild"));
+setInterval(() => { if (visible && !document.hidden) refresh(); }, 6000);
+setInterval(() => { if (!me && visible) prepare(); }, 20 * 60000);
+show();
+})();
+</script>
+</body>
+</html>
